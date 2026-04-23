@@ -72,6 +72,10 @@ pub enum ConfigKey {
     SupermajorityBps,
     /// Minimum stake required to create a proposal
     MinStakeToPropose,
+    /// Address of staking contract to snapshot stakes
+    StakingContract,
+    /// Asset used for stake-based voting (if applicable)
+    StakeAsset,
 }
 
 // ============================================================================
@@ -445,6 +449,38 @@ impl GovernanceContract {
                 .set(&ConfigKey::SupermajorityBps, &supermajority_bps);
         }
 
+        Ok(())
+    }
+
+    /// Set the staking contract address used for snapshots (admin only)
+    pub fn set_staking_contract(env: Env, admin: Address, staking_contract: Address) -> Result<(), GovernanceError> {
+        admin.require_auth();
+        let stored_admin: Address = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::Admin)
+            .ok_or(GovernanceError::NotInitialized)?;
+        if stored_admin != admin {
+            return Err(GovernanceError::NotAuthorized);
+        }
+        env.storage().instance().set(&ConfigKey::StakingContract, &staking_contract);
+        env.events().publish((symbol_short!("set_stake_cfg"), admin), staking_contract);
+        Ok(())
+    }
+
+    /// Set the asset address used to read stake balances (admin only)
+    pub fn set_stake_asset(env: Env, admin: Address, asset: Address) -> Result<(), GovernanceError> {
+        admin.require_auth();
+        let stored_admin: Address = env
+            .storage()
+            .instance()
+            .get(&ConfigKey::Admin)
+            .ok_or(GovernanceError::NotInitialized)?;
+        if stored_admin != admin {
+            return Err(GovernanceError::NotAuthorized);
+        }
+        env.storage().instance().set(&ConfigKey::StakeAsset, &asset);
+        env.events().publish((symbol_short!("set_stake_asset"), admin), asset);
         Ok(())
     }
 }

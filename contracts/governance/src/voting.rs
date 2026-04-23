@@ -12,6 +12,28 @@ use crate::proposal::{
     save_proposal, Proposal, ProposalStatus, VoteType,
 };
 
+// Integer square root helper for quadratic voting (floor(sqrt(x))).
+fn int_sqrt(x: u128) -> u128 {
+    if x < 2 {
+        return x;
+    }
+    let mut left: u128 = 1;
+    let mut right: u128 = x / 2 + 1;
+    while left <= right {
+        let mid = (left + right) / 2;
+        let sq = mid.saturating_mul(mid);
+        if sq == x {
+            return mid;
+        } else if sq < x {
+            left = mid + 1;
+        } else {
+            if mid == 0 { break; }
+            right = mid - 1;
+        }
+    }
+    right
+}
+
 // ============================================================================
 // Errors
 // ============================================================================
@@ -71,6 +93,18 @@ pub fn cast_vote(
         return Err(VotingError::AlreadyVoted);
     }
 
+    // Snapshot handling: if no snapshot exists for this voter on this proposal,
+    // record the provided `vote_weight` as their snapshot budget. This keeps
+    // voting deterministic even if external balances change later.
+    let snapshot_key = crate::proposal::ProposalKey::Snapshot(proposal_id, effective_voter.clone());
+    let mut snapshot: i128 = env.storage().persistent().get(&snapshot_key).unwrap_or(0i128);
+    if snapshot == 0 {
+        // record initial snapshot as provided vote_weight (or 1 for binary)
+        let initial_snapshot = if vote_weight > 0 { vote_weight } else { 1i128 };
+        env.storage().persistent().set(&snapshot_key, &initial_snapshot);
+        snapshot = initial_snapshot;
+    }
+
     // Eligibility checks
     if is_blacklisted(env, proposal_id, &effective_voter) {
         return Err(VotingError::NotEligible);
@@ -84,13 +118,34 @@ pub fn cast_vote(
         return Err(VotingError::InvalidOption);
     }
 
-    // Determine weight
-    let weight = match proposal.vote_type {
+    // Determine weight based on vote type
+    let weight: i128 = match proposal.vote_type {
         VoteType::Weighted => {
-            if vote_weight < proposal.min_stake_to_vote {
+            // Use the snapshot (stake at time of first interaction) as weight.
+            if snapshot < proposal.min_stake_to_vote {
                 return Err(VotingError::NotEligible);
             }
-            vote_weight
+            snapshot
+        }
+        VoteType::Quadratic => {
+            // vote_weight interpreted as voice credits provided by the voter
+            if vote_weight <= 0 {
+                return Err(VotingError::NotEligible);
+            }
+            // Ensure the voter's provided credits do not exceed snapshot budget
+            if vote_weight > snapshot {
+                return Err(VotingError::NotEligible);
+            }
+            if proposal.min_stake_to_vote > 0 && snapshot < proposal.min_stake_to_vote {
+                return Err(VotingError::NotEligible);
+            }
+            // compute integer sqrt(vote_weight) as effective votes
+            let credits: u128 = vote_weight as u128;
+            let votes = int_sqrt(credits) as i128;
+            if votes <= 0 {
+                return Err(VotingError::NotEligible);
+            }
+            votes
         }
         _ => {
             // Binary / MultiChoice: 1 vote per account

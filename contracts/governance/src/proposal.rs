@@ -19,6 +19,8 @@ pub enum VoteType {
     MultiChoice = 1,
     /// Votes weighted by staked amount
     Weighted = 2,
+    /// Quadratic voting using voice credits (cost = votes^2)
+    Quadratic = 3,
 }
 
 /// The subject matter / category of a governance proposal
@@ -113,10 +115,13 @@ pub enum ProposalKey {
     HasVoted(u64, Address),
     /// Which option a voter chose
     VoterChoice(u64, Address),
+    /// Snapshot of stake (or other eligibility metric) at proposal creation or first vote
+    Snapshot(u64, Address),
     /// Whitelist for a proposal (empty = open to all eligible)
     Whitelist(u64),
     /// Blacklist for a proposal
     Blacklist(u64),
+    
 }
 
 // ============================================================================

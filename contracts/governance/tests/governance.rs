@@ -242,6 +242,35 @@ fn test_weighted_vote_tally() {
     assert_eq!(client.get_tally(&id, &0u32), 800i128);
 }
 
+#[test]
+fn test_quadratic_vote_tally() {
+    let (env, _admin, client) = setup();
+    let proposer = Address::generate(&env);
+    let id = client.create_proposal(
+        &proposer,
+        &ProposalParams {
+            title: String::from_str(&env, "Quadratic"),
+            description: String::from_str(&env, "Quadratic vote test"),
+            category: ProposalCategory::TreasuryAllocation,
+            vote_type: VoteType::Quadratic,
+            options_count: 2u32,
+            voting_period: 7 * 86_400u64,
+            grace_period: 2 * 86_400u64,
+            quorum_bps: 1000u32,
+            majority_bps: 5001u32,
+            min_stake_to_vote: 0i128,
+            whitelist: Vec::new(&env),
+            blacklist: Vec::new(&env),
+        },
+    );
+
+    let v1 = Address::generate(&env);
+    // Provide 9 credits -> sqrt(9) = 3 effective votes
+    client.vote(&v1, &id, &0u32, &9i128);
+
+    assert_eq!(client.get_tally(&id, &0u32), 3i128);
+}
+
 // ============================================================================
 // 5. Quorum and majority thresholds
 // ============================================================================
